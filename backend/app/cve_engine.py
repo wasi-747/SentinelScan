@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -12,6 +13,25 @@ from .database import get_cached_cves, save_cached_cves
 from .models import CveFinding, SeverityLevel
 
 NVD_API_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+
+# Map canonical detected product names to known NVD CPE 2.3 product identifiers
+CPE_PRODUCT_ALIASES: dict[str, set[str]] = {
+    "apache http server": {"http_server", "apache"},
+    "openssh": {"openssh"},
+    "vsftpd": {"vsftpd"},
+    "proftpd": {"proftpd"},
+    "nginx": {"nginx"},
+    "php": {"php"},
+    "microsoft iis": {"internet_information_services", "iis"},
+    "apache tomcat": {"tomcat"},
+    "eclipse jetty": {"jetty"},
+    "exim": {"exim"},
+    "postfix": {"postfix"},
+    "openssl": {"openssl"},
+    "mariadb": {"mariadb"},
+    "mysql": {"mysql"},
+    "redis": {"redis"},
+}
 
 # Polite rate limiter for public NVD API (5 requests / 30s without API key)
 _nvd_lock = threading.Lock()
@@ -47,6 +67,111 @@ def _normalize_query(product: str, version: str) -> str:
     return f"{p} {version}"
 
 
+def _parse_version_tuple(ver: str) -> tuple[int, ...]:
+    """
+    Convert version strings like '7.3.1', '7.2p2', '2.4.49', '1.0.2k'
+    into a comparable integer tuple.
+    """
+    cleaned = ver.strip().lower()
+    parts: list[int] = []
+    for token in re.findall(r"[0-9]+|[a-z]+", cleaned):
+        if token.isdigit():
+            parts.append(int(token))
+        elif token == "p":
+            # 'p' separator in OpenSSH (7.2p2 -> 7, 2, 2)
+            continue
+        elif len(token) == 1 and "a" <= token <= "z":
+            # OpenSSL-style single-letter patch suffix (1.0.2k)
+            parts.append(ord(token) - ord("a") + 1)
+    return tuple(parts)
+
+
+def _compare_versions(v1: str, v2: str) -> int:
+    t1 = _parse_version_tuple(v1)
+    t2 = _parse_version_tuple(v2)
+    max_len = max(len(t1), len(t2))
+    p1 = t1 + (0,) * (max_len - len(t1))
+    p2 = t2 + (0,) * (max_len - len(t2))
+    if p1 < p2:
+        return -1
+    if p1 > p2:
+        return 1
+    return 0
+
+
+def _product_matches_cpe(product: str, cpe_product: str, cpe_vendor: str) -> bool:
+    p_low = product.strip().lower()
+    aliases = CPE_PRODUCT_ALIASES.get(p_low)
+    if aliases:
+        return cpe_product in aliases
+    normalized = re.sub(r"[^a-z0-9]+", "_", p_low).strip("_")
+    return normalized in cpe_product or cpe_product in normalized or normalized in cpe_vendor
+
+
+def _split_base_and_update(ver: str) -> tuple[str, Optional[str]]:
+    """Split OpenSSH-style versions like '7.2p2' into ('7.2', 'p2')."""
+    m = re.match(r"^([0-9]+(?:\.[0-9]+)*)(p[0-9]+)$", ver.strip().lower())
+    if m:
+        return m.group(1), m.group(2)
+    return ver.strip().lower(), None
+
+
+def _version_in_cpe_match(target_version: str, match: dict[str, Any]) -> bool:
+    criteria = match.get("criteria", "")
+    parts = criteria.split(":")
+    if len(parts) < 7:
+        return False
+
+    cpe_ver = parts[5].lower()
+    cpe_update = parts[6].lower()
+    target_base, target_update = _split_base_and_update(target_version)
+
+    # Case 1: Specific version pinned in CPE criteria
+    if cpe_ver not in ("*", "-"):
+        target_low = target_version.strip().lower()
+        if cpe_update not in ("*", "-"):
+            combined = f"{cpe_ver}{cpe_update}" if cpe_update.startswith("p") else f"{cpe_ver}-{cpe_update}"
+            if target_low == combined or _compare_versions(target_low, combined) == 0:
+                return True
+            return False
+        if target_low == cpe_ver or target_base == cpe_ver:
+            return True
+        return _compare_versions(target_low, cpe_ver) == 0
+
+    # Case 2: Wildcard CPE version with explicit range boundaries
+    v_start_inc = match.get("versionStartIncluding")
+    v_start_exc = match.get("versionStartExcluding")
+    v_end_inc = match.get("versionEndIncluding")
+    v_end_exc = match.get("versionEndExcluding")
+
+    has_bound = any(x is not None for x in (v_start_inc, v_start_exc, v_end_inc, v_end_exc))
+    if not has_bound:
+        return False
+
+    # If CPE puts patch level in the update field (e.g. cpe:2.3:a:openbsd:openssh:*:p2 + versionEndIncluding: 7.2)
+    if cpe_update not in ("*", "-") and target_update is not None:
+        if v_end_inc is not None:
+            end_with_update = f"{v_end_inc}{cpe_update}"
+            if _compare_versions(target_version, end_with_update) > 0:
+                return False
+            if v_start_inc is not None and _compare_versions(target_base, str(v_start_inc)) < 0:
+                return False
+            if v_start_exc is not None and _compare_versions(target_base, str(v_start_exc)) <= 0:
+                return False
+            return True
+
+    if v_start_inc is not None and _compare_versions(target_version, str(v_start_inc)) < 0:
+        return False
+    if v_start_exc is not None and _compare_versions(target_version, str(v_start_exc)) <= 0:
+        return False
+    if v_end_inc is not None and _compare_versions(target_version, str(v_end_inc)) > 0:
+        return False
+    if v_end_exc is not None and _compare_versions(target_version, str(v_end_exc)) >= 0:
+        return False
+
+    return True
+
+
 def _extract_cvss(metrics: dict[str, Any]) -> tuple[float, str, SeverityLevel, Optional[str]]:
     for key, ver_label in (
         ("cvssMetricV31", "3.1"),
@@ -56,7 +181,6 @@ def _extract_cvss(metrics: dict[str, Any]) -> tuple[float, str, SeverityLevel, O
         entries = metrics.get(key)
         if not entries:
             continue
-        # Prefer Primary NVD metric if available
         chosen = next((e for e in entries if e.get("type") == "Primary"), entries[0])
         cvss_data = chosen.get("cvssData", {})
         score = float(cvss_data.get("baseScore", 0.0))
@@ -67,38 +191,49 @@ def _extract_cvss(metrics: dict[str, Any]) -> tuple[float, str, SeverityLevel, O
 
 
 def _is_relevant_cve(cve_obj: dict[str, Any], product: str, version: str) -> bool:
-    """Filter out unrelated NVD keyword noise by checking description or CPE strings."""
-    product_tokens = [tok.lower() for tok in product.split() if len(tok) >= 3]
-    ver_lower = version.lower()
-
-    descriptions = cve_obj.get("descriptions", [])
-    en_desc = next((d.get("value", "") for d in descriptions if d.get("lang") == "en"), "")
-    desc_lower = en_desc.lower()
-
-    # Check CPE match criteria if present
-    cpe_text_parts: list[str] = []
+    """
+    Validate CVE applicability using NVD CPE 2.3 version ranges
+    (versionStartIncluding / versionEndExcluding / exact version) to eliminate
+    keyword-search boundary false positives like 'before 7.3.1' matching '7.3.1'.
+    """
+    product_cpe_seen = False
     for cfg in cve_obj.get("configurations", []):
         for node in cfg.get("nodes", []):
             for match in node.get("cpeMatch", []):
-                crit = match.get("criteria", "")
-                if crit:
-                    cpe_text_parts.append(crit.lower())
-    cpe_blob = " ".join(cpe_text_parts)
+                if not match.get("vulnerable", True):
+                    continue
+                criteria = match.get("criteria", "")
+                parts = criteria.split(":")
+                if len(parts) < 7:
+                    continue
+                cpe_vendor = parts[3].lower()
+                cpe_product = parts[4].lower()
+                if not _product_matches_cpe(product, cpe_product, cpe_vendor):
+                    continue
+                product_cpe_seen = True
+                if _version_in_cpe_match(version, match):
+                    return True
 
-    has_product = any(tok in desc_lower or tok in cpe_blob for tok in product_tokens)
-    if not has_product:
+    # If NVD supplied CPE configurations for this product and NONE covered our version,
+    # reject it cleanly as a version-boundary false positive.
+    if product_cpe_seen:
         return False
 
-    # Keep if version appears explicitly in description or CPE, or if NVD returned it as exact keyword match
-    if ver_lower in desc_lower or ver_lower in cpe_blob:
-        return True
+    # Fallback only when a CVE lacks product CPE configurations
+    descriptions = cve_obj.get("descriptions", [])
+    en_desc = next((d.get("value", "") for d in descriptions if d.get("lang") == "en"), "")
+    desc_lower = en_desc.lower()
+    ver_lower = version.lower()
 
-    # Also allow major.minor match in CPE range bounds
-    major_minor = ".".join(ver_lower.split(".")[:2])
-    if major_minor and (major_minor in desc_lower or major_minor in cpe_blob):
-        return True
+    product_tokens = [tok.lower() for tok in product.split() if len(tok) >= 3]
+    if not any(tok in desc_lower for tok in product_tokens):
+        return False
 
-    return True
+    # Explicitly reject boundary phrases such as "before 7.3.1" or "prior to 7.3.1"
+    if re.search(rf"\b(?:before|prior to|fixed in)\s+{re.escape(ver_lower)}\b", desc_lower):
+        return False
+
+    return ver_lower in desc_lower
 
 
 def _query_nvd_live(product: str, version: str) -> tuple[list[dict[str, Any]], str, Optional[str]]:
@@ -122,7 +257,7 @@ def _query_nvd_live(product: str, version: str) -> tuple[list[dict[str, Any]], s
 
     params = {
         "keywordSearch": query,
-        "resultsPerPage": 15,
+        "resultsPerPage": 20,
     }
 
     try:
@@ -161,7 +296,6 @@ def _query_nvd_live(product: str, version: str) -> tuple[list[dict[str, Any]], s
             )
 
         parsed.sort(key=lambda c: (c["cvss_score"], c["cve_id"]), reverse=True)
-        # Keep top 10 highest CVSS findings per service/version for focused reporting
         return parsed[:10], query, None
     except requests.Timeout:
         return [], query, f"NIST NVD API timed out while querying '{query}'."
