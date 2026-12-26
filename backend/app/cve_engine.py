@@ -1,0 +1,239 @@
+from __future__ import annotations
+
+import os
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any, Optional
+
+import requests
+
+from .database import get_cached_cves, save_cached_cves
+from .models import CveFinding, SeverityLevel
+
+NVD_API_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+
+# Polite rate limiter for public NVD API (5 requests / 30s without API key)
+_nvd_lock = threading.Lock()
+_last_nvd_call = 0.0
+
+
+@dataclass
+class CveLookupResult:
+    findings: list[CveFinding]
+    cache_hit: bool
+    source: str
+    lookup_ms: int
+    status: str
+    warning: Optional[str] = None
+
+
+def _score_to_severity(score: float) -> SeverityLevel:
+    if score >= 9.0:
+        return "CRITICAL"
+    if score >= 7.0:
+        return "HIGH"
+    if score >= 4.0:
+        return "MEDIUM"
+    if score > 0.0:
+        return "LOW"
+    return "NONE"
+
+
+def _normalize_query(product: str, version: str) -> str:
+    p = product.strip()
+    if p.lower() == "apache http server":
+        return f"Apache HTTP Server {version}"
+    return f"{p} {version}"
+
+
+def _extract_cvss(metrics: dict[str, Any]) -> tuple[float, str, SeverityLevel, Optional[str]]:
+    for key, ver_label in (
+        ("cvssMetricV31", "3.1"),
+        ("cvssMetricV30", "3.0"),
+        ("cvssMetricV2", "2.0"),
+    ):
+        entries = metrics.get(key)
+        if not entries:
+            continue
+        # Prefer Primary NVD metric if available
+        chosen = next((e for e in entries if e.get("type") == "Primary"), entries[0])
+        cvss_data = chosen.get("cvssData", {})
+        score = float(cvss_data.get("baseScore", 0.0))
+        vector = cvss_data.get("vectorString")
+        severity = _score_to_severity(score)
+        return score, ver_label, severity, vector
+    return 0.0, "N/A", "NONE", None
+
+
+def _is_relevant_cve(cve_obj: dict[str, Any], product: str, version: str) -> bool:
+    """Filter out unrelated NVD keyword noise by checking description or CPE strings."""
+    product_tokens = [tok.lower() for tok in product.split() if len(tok) >= 3]
+    ver_lower = version.lower()
+
+    descriptions = cve_obj.get("descriptions", [])
+    en_desc = next((d.get("value", "") for d in descriptions if d.get("lang") == "en"), "")
+    desc_lower = en_desc.lower()
+
+    # Check CPE match criteria if present
+    cpe_text_parts: list[str] = []
+    for cfg in cve_obj.get("configurations", []):
+        for node in cfg.get("nodes", []):
+            for match in node.get("cpeMatch", []):
+                crit = match.get("criteria", "")
+                if crit:
+                    cpe_text_parts.append(crit.lower())
+    cpe_blob = " ".join(cpe_text_parts)
+
+    has_product = any(tok in desc_lower or tok in cpe_blob for tok in product_tokens)
+    if not has_product:
+        return False
+
+    # Keep if version appears explicitly in description or CPE, or if NVD returned it as exact keyword match
+    if ver_lower in desc_lower or ver_lower in cpe_blob:
+        return True
+
+    # Also allow major.minor match in CPE range bounds
+    major_minor = ".".join(ver_lower.split(".")[:2])
+    if major_minor and (major_minor in desc_lower or major_minor in cpe_blob):
+        return True
+
+    return True
+
+
+def _query_nvd_live(product: str, version: str) -> tuple[list[dict[str, Any]], str, Optional[str]]:
+    global _last_nvd_call
+    query = _normalize_query(product, version)
+    api_key = os.getenv("NVD_API_KEY", "").strip()
+    min_interval = 0.7 if api_key else 1.8
+
+    with _nvd_lock:
+        elapsed = time.monotonic() - _last_nvd_call
+        if elapsed < min_interval:
+            time.sleep(min_interval - elapsed)
+        _last_nvd_call = time.monotonic()
+
+    headers = {
+        "User-Agent": "SentinelScan/1.0 (CSE4531 Academic Vulnerability Scanner)",
+        "Accept": "application/json",
+    }
+    if api_key:
+        headers["apiKey"] = api_key
+
+    params = {
+        "keywordSearch": query,
+        "resultsPerPage": 15,
+    }
+
+    try:
+        resp = requests.get(NVD_API_URL, params=params, headers=headers, timeout=14)
+        if resp.status_code == 429:
+            return [], query, "NIST NVD API rate limit (HTTP 429) reached. Retry in a few seconds or set NVD_API_KEY."
+        if resp.status_code >= 400:
+            return [], query, f"NIST NVD API returned HTTP {resp.status_code} for '{query}'."
+
+        payload = resp.json()
+        raw_vulns = payload.get("vulnerabilities", [])
+        parsed: list[dict[str, Any]] = []
+        for item in raw_vulns:
+            cve_obj = item.get("cve", {})
+            cve_id = cve_obj.get("id")
+            if not cve_id or not _is_relevant_cve(cve_obj, product, version):
+                continue
+
+            score, cvss_ver, severity, vector = _extract_cvss(cve_obj.get("metrics", {}))
+            descriptions = cve_obj.get("descriptions", [])
+            en_desc = next(
+                (d.get("value", "") for d in descriptions if d.get("lang") == "en"),
+                "No English description provided by NVD.",
+            )
+            parsed.append(
+                {
+                    "cve_id": cve_id,
+                    "cvss_score": score,
+                    "cvss_version": cvss_ver,
+                    "severity": severity,
+                    "vector": vector,
+                    "description": en_desc,
+                    "published": cve_obj.get("published"),
+                    "reference_url": f"https://nvd.nist.gov/vuln/detail/{cve_id}",
+                }
+            )
+
+        parsed.sort(key=lambda c: (c["cvss_score"], c["cve_id"]), reverse=True)
+        # Keep top 10 highest CVSS findings per service/version for focused reporting
+        return parsed[:10], query, None
+    except requests.Timeout:
+        return [], query, f"NIST NVD API timed out while querying '{query}'."
+    except requests.RequestException as exc:
+        return [], query, f"Network error querying NIST NVD API for '{query}': {exc}"
+
+
+def lookup_cves_for_service(
+    product: str,
+    version: str,
+    port: int,
+    bypass_cache: bool = False,
+) -> CveLookupResult:
+    """
+    Stage 3: Correlate (product, version) against local SQLite CVE cache first,
+    then fall back to live NIST NVD REST API v2.0 and cache the result locally.
+    """
+    start = time.perf_counter()
+
+    if not bypass_cache:
+        cached = get_cached_cves(product, version)
+        if cached is not None:
+            elapsed_ms = int((time.perf_counter() - start) * 1000)
+            findings = [
+                CveFinding(
+                    **entry,
+                    affected_service=product,
+                    affected_version=version,
+                    port=port,
+                    cache_hit=True,
+                )
+                for entry in cached["cves"]
+            ]
+            return CveLookupResult(
+                findings=findings,
+                cache_hit=True,
+                source="sqlite_cache",
+                lookup_ms=elapsed_ms,
+                status="matched_from_cache" if findings else "no_cves_cached",
+            )
+
+    raw_cves, query_used, warning = _query_nvd_live(product, version)
+    elapsed_ms = int((time.perf_counter() - start) * 1000)
+
+    if warning is None:
+        save_cached_cves(
+            service_name=product,
+            version=version,
+            query_used=query_used,
+            cves=raw_cves,
+            source="nist_nvd_api_v2",
+        )
+        status = "matched_live_nvd" if raw_cves else "no_cves_found"
+    else:
+        status = "nvd_lookup_error"
+
+    findings = [
+        CveFinding(
+            **entry,
+            affected_service=product,
+            affected_version=version,
+            port=port,
+            cache_hit=False,
+        )
+        for entry in raw_cves
+    ]
+
+    return CveLookupResult(
+        findings=findings,
+        cache_hit=False,
+        source="nist_nvd_api_v2",
+        lookup_ms=elapsed_ms,
+        status=status,
+        warning=warning,
+    )
