@@ -14,6 +14,7 @@ Purpose (CSE 4531 Live Demo):
 
 from __future__ import annotations
 
+import argparse
 import signal
 import socket
 import sys
@@ -23,11 +24,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HOST = "127.0.0.1"
 
 
-def _start_banner_server(port: int, banner: bytes, label: str, stop_event: threading.Event) -> threading.Thread:
+def _start_banner_server(
+    host: str, port: int, banner: bytes, label: str, stop_event: threading.Event
+) -> threading.Thread:
     def _serve() -> None:
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        srv.bind((HOST, port))
+        srv.bind((host, port))
         srv.listen(16)
         srv.settimeout(0.5)
         try:
@@ -92,30 +95,40 @@ def _make_http_handler(server_header: str, extra_headers: dict[str, str], page_t
 
 
 def _start_http_server(
-    port: int, server_header: str, extra_headers: dict[str, str], title: str
+    host: str, port: int, server_header: str, extra_headers: dict[str, str], title: str
 ) -> ThreadingHTTPServer:
     handler = _make_http_handler(server_header, extra_headers, title)
-    httpd = ThreadingHTTPServer((HOST, port), handler)
+    httpd = ThreadingHTTPServer((host, port), handler)
     t = threading.Thread(target=httpd.serve_forever, name=f"http-{port}", daemon=True)
     t.start()
     return httpd
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="SentinelScan Authorized Lab Target Simulator")
+    parser.add_argument(
+        "--host",
+        default=HOST,
+        help="Bind address (default: 127.0.0.1; use 0.0.0.0 only on an isolated lab hotspot/LAN)",
+    )
+    args = parser.parse_args()
+    bind_host = args.host
+
     stop_event = threading.Event()
     http_servers: list[ThreadingHTTPServer] = []
 
-    _start_banner_server(18021, b"220 (vsFTPd 2.3.4)\r\n", "ftp", stop_event)
-    _start_banner_server(18022, b"SSH-2.0-OpenSSH_7.2p2 Ubuntu-4ubuntu2.8\r\n", "ssh", stop_event)
+    _start_banner_server(bind_host, 18021, b"220 (vsFTPd 2.3.4)\r\n", "ftp", stop_event)
+    _start_banner_server(bind_host, 18022, b"SSH-2.0-OpenSSH_7.2p2 Ubuntu-4ubuntu2.8\r\n", "ssh", stop_event)
 
     http_servers.append(
-        _start_http_server(18080, "Apache/2.4.49 (Unix)", {}, "Lab Web App (Apache 2.4.49)")
+        _start_http_server(bind_host, 18080, "Apache/2.4.49 (Unix)", {}, "Lab Web App (Apache 2.4.49)")
     )
     http_servers.append(
-        _start_http_server(18081, "nginx", {}, "Hardened Reverse Proxy (Version Hidden)")
+        _start_http_server(bind_host, 18081, "nginx", {}, "Hardened Reverse Proxy (Version Hidden)")
     )
     http_servers.append(
         _start_http_server(
+            bind_host,
             18082,
             "Apache",
             {"X-Powered-By": "PHP/7.3.1"},
@@ -124,13 +137,13 @@ def main() -> None:
     )
 
     print("=" * 72)
-    print(" SentinelScan Authorized Lab Target Simulator (Bound to 127.0.0.1)")
+    print(f" SentinelScan Authorized Lab Target Simulator (Bound to {bind_host})")
     print("=" * 72)
-    print("  127.0.0.1:18021 -> FTP Banner   : 220 (vsFTPd 2.3.4)")
-    print("  127.0.0.1:18022 -> SSH Banner   : SSH-2.0-OpenSSH_7.2p2 Ubuntu-4ubuntu2.8")
-    print("  127.0.0.1:18080 -> HTTP Server  : Apache/2.4.49 (Unix)")
-    print("  127.0.0.1:18081 -> HTTP Server  : nginx  [Version Hidden -> False-Positive Guard]")
-    print("  127.0.0.1:18082 -> HTTP Header  : X-Powered-By: PHP/7.3.1")
+    print(f"  {bind_host}:18021 -> FTP Banner   : 220 (vsFTPd 2.3.4)")
+    print(f"  {bind_host}:18022 -> SSH Banner   : SSH-2.0-OpenSSH_7.2p2 Ubuntu-4ubuntu2.8")
+    print(f"  {bind_host}:18080 -> HTTP Server  : Apache/2.4.49 (Unix)")
+    print(f"  {bind_host}:18081 -> HTTP Server  : nginx  [Version Hidden -> False-Positive Guard]")
+    print(f"  {bind_host}:18082 -> HTTP Header  : X-Powered-By: PHP/7.3.1")
     print("=" * 72)
     print("Press Ctrl+C to stop all lab services.")
     sys.stdout.flush()
