@@ -210,7 +210,7 @@ export default function App() {
                   >
                     <span>{tab.label}</span>
                     {typeof tab.count === 'number' && (
-                      <span className="font-mono text-xs font-semibold text-[#24483D] tabular-nums">
+                      <span className="rounded-md bg-[#EAEAE4] px-2 py-0.5 font-mono text-xs font-semibold text-[#27272A] tabular-nums">
                         {tab.count}
                       </span>
                     )}
