@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
 
 from .cve_engine import lookup_cves_for_service
 from .database import (
@@ -20,6 +23,7 @@ from .database import (
     list_scan_history,
     save_scan_report,
 )
+from .embedded_lab import start_embedded_lab_services
 from .fingerprint import fingerprint_open_ports
 from .models import (
     CacheEntryInfo,
@@ -53,6 +57,8 @@ app.add_middleware(
 @app.on_event("startup")
 def _startup() -> None:
     init_db()
+    if os.getenv("SENTINELSCAN_EMBED_LAB_TARGET", "").strip().lower() in {"1", "true", "yes"}:
+        start_embedded_lab_services()
 
 
 def _overall_risk(max_cvss: float, total_cves: int) -> str:
@@ -336,3 +342,20 @@ def get_cache() -> list[dict[str, Any]]:
 def purge_cache() -> dict[str, Any]:
     removed = clear_cve_cache()
     return {"cleared": True, "entries_removed": removed}
+
+
+# Serve built React SPA when present (single-container production deployment)
+_FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
+if _FRONTEND_DIST.is_dir():
+    _ASSETS_DIR = _FRONTEND_DIST / "assets"
+    if _ASSETS_DIR.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(_ASSETS_DIR)), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str) -> Response:
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="API endpoint not found.")
+        candidate = (_FRONTEND_DIST / full_path).resolve()
+        if full_path and candidate.is_file() and str(candidate).startswith(str(_FRONTEND_DIST.resolve())):
+            return FileResponse(str(candidate))
+        return FileResponse(str(_FRONTEND_DIST / "index.html"))

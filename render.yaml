@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: sentinelscan
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    envVars:
+      - key: SENTINELSCAN_CLOUD_SANDBOX
+        value: "true"
+      - key: SENTINELSCAN_EMBED_LAB_TARGET
+        value: "true"

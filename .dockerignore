@@ -1,0 +1,9 @@
+.git
+.gitignore
+backend/.venv
+backend/sentinelscan.db
+backend/__pycache__
+**/__pycache__
+frontend/node_modules
+frontend/dist
+start-demo.ps1
