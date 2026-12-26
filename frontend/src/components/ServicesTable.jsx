@@ -1,117 +1,185 @@
 import React from 'react'
-import { Terminal, ShieldCheck, Database, Globe, AlertCircle } from 'lucide-react'
+import { Trash2, Info } from 'lucide-react'
 
-export default function ServicesTable({ ports }) {
-  if (!ports) return null
+const METHOD_LABELS = {
+  banner_grab: 'Banner read',
+  http_header_extraction: 'HTTP header',
+  none: 'No response',
+}
+
+export default function ServicesTable({ report, cacheEntries, onClearCache }) {
+  const { ports, stages, warnings } = report
 
   return (
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-      <div className="mb-4 flex items-center justify-between">
-        <div>
-          <h3 className="flex items-center gap-2 text-base font-semibold text-white">
-            <Terminal className="h-4 w-4 text-cyan-400" />
-            Discovered Open Ports &amp; Service Fingerprints
-          </h3>
-          <p className="mt-0.5 text-xs text-slate-400">
-            Banner grabbing (socket.recv) and HTTP header parsing (Server / X-Powered-By) with missing-version false-positive protection.
+    <div className="space-y-6">
+      {/* Open Ports & Detected Software */}
+      <div className="rounded-2xl border border-zinc-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+        <div className="border-b border-zinc-100 px-5 py-4">
+          <h2 className="text-sm font-semibold text-zinc-950">Discovered open ports</h2>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            Services identified via socket banners and HTTP headers. Services hiding their version are skipped to prevent false positives.
           </p>
         </div>
-        <span className="rounded-lg bg-slate-800 px-2.5 py-1 font-mono text-xs text-slate-300">
-          {ports.length} open
-        </span>
+
+        {ports.length === 0 ? (
+          <div className="px-6 py-12 text-center text-xs text-zinc-500">
+            No open ports found in the scanned range.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[680px] text-left">
+              <thead>
+                <tr className="border-b border-zinc-100 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                  <th className="py-3 pl-5 pr-3">Port</th>
+                  <th className="py-3 px-3">Detected Software</th>
+                  <th className="py-3 px-3">Captured Banner</th>
+                  <th className="py-3 px-3">CVE Lookup</th>
+                  <th className="py-3 pl-3 pr-5 text-right">Issues</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 text-xs">
+                {ports.map((p) => (
+                  <tr key={p.port} className="align-top">
+                    <td className="whitespace-nowrap py-3.5 pl-5 pr-3">
+                      <span className="font-mono font-semibold text-zinc-950">{p.port}</span>
+                      <span className="ml-1 text-zinc-400">/{p.protocol}</span>
+                      <div className="mt-0.5 text-[11px] text-zinc-500">
+                        {METHOD_LABELS[p.fingerprint_method] || p.fingerprint_method}
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-3">
+                      <div className="font-medium text-zinc-900">
+                        {p.product || 'Unknown service'}
+                        {p.version ? (
+                          <span className="ml-1.5 font-mono text-zinc-600">{p.version}</span>
+                        ) : null}
+                      </div>
+                      {!p.version_detected && (
+                        <p className="mt-0.5 text-[11px] text-amber-700">
+                          Version hidden — skipped to avoid false positives
+                        </p>
+                      )}
+                    </td>
+                    <td className="max-w-xs py-3.5 px-3">
+                      {p.raw_banner ? (
+                        <code className="block break-all rounded-lg bg-zinc-50 px-2.5 py-1.5 font-mono text-[11px] text-zinc-700 ring-1 ring-inset ring-zinc-200/80">
+                          {p.raw_banner}
+                        </code>
+                      ) : (
+                        <span className="text-zinc-400">—</span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap py-3.5 px-3 text-zinc-600">
+                      {p.cve_status === 'skipped_no_version' ? (
+                        <span className="text-zinc-400">Skipped</span>
+                      ) : p.cache_hit ? (
+                        <span className="text-emerald-700">
+                          Local cache · {p.cve_lookup_ms ?? 0} ms
+                        </span>
+                      ) : (
+                        <span>NIST NVD · {p.cve_lookup_ms ?? 0} ms</span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap py-3.5 pl-3 pr-5 text-right font-mono font-semibold tabular-nums">
+                      <span className={p.cves.length > 0 ? 'text-red-600' : 'text-zinc-400'}>
+                        {p.cves.length}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
-      {ports.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-800 p-8 text-center text-sm text-slate-400">
-          No open TCP ports detected in the scanned range. Make sure your lab target simulator is running (`python demo_target/lab_services.py`).
-        </div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[780px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-800 text-xs uppercase tracking-wider text-slate-400">
-                <th className="pb-3 pr-4">Port</th>
-                <th className="pb-3 pr-4">Product &amp; Version</th>
-                <th className="pb-3 pr-4">Method</th>
-                <th className="pb-3 pr-4">Captured Banner / Headers</th>
-                <th className="pb-3 pr-4">CVE Engine Source</th>
-                <th className="pb-3 text-right">CVEs</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/80">
-              {ports.map((p) => (
-                <tr key={p.port} className="align-top transition hover:bg-slate-800/40">
-                  <td className="py-3.5 pr-4 font-mono text-sm font-semibold text-cyan-300">
-                    {p.port}/{p.protocol}
-                    <div className="text-[11px] font-normal text-slate-500">{p.service_guess}</div>
-                  </td>
-                  <td className="py-3.5 pr-4">
-                    <div className="font-medium text-white">
-                      {p.product || <span className="text-slate-400">Unidentified Service</span>}
-                    </div>
-                    {p.version_detected ? (
-                      <span className="mt-1 inline-block rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-xs text-cyan-300">
-                        v{p.version}
-                      </span>
-                    ) : (
-                      <span className="mt-1 inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-300">
-                        <ShieldCheck className="h-3 w-3" />
-                        Version Hidden
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-3.5 pr-4 font-mono text-xs text-slate-300">
-                    {p.fingerprint_method}
-                  </td>
-                  <td className="max-w-xs py-3.5 pr-4">
-                    {p.raw_banner ? (
-                      <code className="block break-all rounded-lg bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-300">
-                        {p.raw_banner}
-                      </code>
-                    ) : (
-                      <span className="text-xs italic text-slate-500">No banner emitted</span>
-                    )}
-                    {p.note && (
-                      <div className="mt-1.5 flex items-start gap-1.5 text-[11px] text-amber-300">
-                        <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        <span>{p.note}</span>
-                      </div>
-                    )}
-                  </td>
-                  <td className="py-3.5 pr-4 text-xs">
-                    {p.cve_status === 'skipped_no_version' ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-800 px-2.5 py-1 text-slate-300">
-                        False-Positive Guard
-                      </span>
-                    ) : p.cache_hit ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
-                        <Database className="h-3 w-3" />
-                        SQLite Cache ({p.cve_lookup_ms ?? 0} ms)
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-sky-300">
-                        <Globe className="h-3 w-3" />
-                        Live NVD ({p.cve_lookup_ms ?? 0} ms)
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-3.5 text-right font-mono font-semibold">
-                    <span
-                      className={`inline-block min-w-[2rem] rounded-lg px-2 py-1 text-center text-xs ${
-                        p.cves.length > 0
-                          ? 'bg-rose-500/20 text-rose-300'
-                          : 'bg-slate-800 text-slate-400'
-                      }`}
-                    >
-                      {p.cves.length}
-                    </span>
-                  </td>
-                </tr>
+      {/* Pipeline Execution & Local SQLite Cache side by side */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Scan Execution Details */}
+        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          <h3 className="text-sm font-semibold text-zinc-950">Scan pipeline timing</h3>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            Method: <span className="font-mono text-zinc-700">{report.scan_method_used}</span>
+          </p>
+
+          <ol className="mt-4 space-y-3">
+            {stages.map((st) => (
+              <li key={st.stage} className="flex items-start justify-between gap-3 text-xs">
+                <div>
+                  <div className="font-medium text-zinc-900">{st.stage}</div>
+                  <div className="mt-0.5 text-zinc-500">{st.detail}</div>
+                </div>
+                <span className="shrink-0 font-mono text-zinc-500 tabular-nums">
+                  {st.duration_ms} ms
+                </span>
+              </li>
+            ))}
+          </ol>
+
+          {warnings?.length > 0 && (
+            <div className="mt-4 space-y-2 border-t border-zinc-100 pt-3.5">
+              {warnings.map((w, i) => (
+                <div key={i} className="flex items-start gap-2 text-xs text-zinc-600">
+                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                  <span>{w}</span>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+          )}
         </div>
-      )}
-    </section>
+
+        {/* Local SQLite Cache */}
+        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-950">Local SQLite CVE cache</h3>
+              <p className="mt-0.5 text-xs text-zinc-500">
+                Cached lookups prevent NVD API rate limits on repeat scans.
+              </p>
+            </div>
+            {cacheEntries.length > 0 && (
+              <button
+                type="button"
+                onClick={onClearCache}
+                className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+              >
+                <Trash2 className="h-3 w-3" />
+                Clear
+              </button>
+            )}
+          </div>
+
+          {cacheEntries.length === 0 ? (
+            <p className="mt-6 text-center text-xs text-zinc-400">
+              Cache is empty. Run a scan to populate entries from NIST NVD.
+            </p>
+          ) : (
+            <ul className="mt-4 divide-y divide-zinc-100">
+              {cacheEntries.map((entry) => (
+                <li
+                  key={`${entry.service_name}-${entry.version}`}
+                  className="flex items-center justify-between py-2.5 text-xs"
+                >
+                  <div>
+                    <span className="font-mono font-medium text-zinc-900">
+                      {entry.service_name} {entry.version}
+                    </span>
+                    <div className="text-[11px] text-zinc-400">
+                      Cached {new Date(entry.fetched_at).toLocaleTimeString()}
+                    </div>
+                  </div>
+                  <div className="text-right font-mono tabular-nums">
+                    <span className="font-medium text-zinc-900">{entry.cve_count} CVEs</span>
+                    <div className="text-[11px] text-zinc-500">
+                      max {entry.max_cvss.toFixed(1)}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
   )
 }

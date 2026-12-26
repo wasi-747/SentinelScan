@@ -1,228 +1,183 @@
 import React from 'react'
-import {
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  Tooltip,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-} from 'recharts'
-import { ShieldAlert, Server, Database, Bug } from 'lucide-react'
+import { ArrowRight, ShieldCheck } from 'lucide-react'
 
-const SEVERITY_COLORS = {
-  CRITICAL: '#ef4444',
-  HIGH: '#f97316',
-  MEDIUM: '#eab308',
-  LOW: '#38bdf8',
+const SEV_META = {
+  CRITICAL: { label: 'Critical', dot: 'bg-red-600', bar: 'bg-red-500', pill: 'bg-red-50 text-red-700 ring-red-600/15' },
+  HIGH: { label: 'High', dot: 'bg-orange-500', bar: 'bg-orange-500', pill: 'bg-orange-50 text-orange-700 ring-orange-600/15' },
+  MEDIUM: { label: 'Medium', dot: 'bg-amber-500', bar: 'bg-amber-400', pill: 'bg-amber-50 text-amber-800 ring-amber-600/15' },
+  LOW: { label: 'Low', dot: 'bg-blue-500', bar: 'bg-blue-400', pill: 'bg-blue-50 text-blue-700 ring-blue-600/15' },
+  NONE: { label: 'Info', dot: 'bg-zinc-400', bar: 'bg-zinc-300', pill: 'bg-zinc-100 text-zinc-700 ring-zinc-500/15' },
 }
 
-const RISK_BADGE_STYLES = {
-  CRITICAL: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
-  HIGH: 'border-orange-500/40 bg-orange-500/15 text-orange-300',
-  MEDIUM: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
-  LOW: 'border-sky-500/40 bg-sky-500/15 text-sky-300',
-  CLEAN: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
-}
+export default function RiskOverview({ report, onSelectVuln, onSwitchTab }) {
+  const { summary, vulnerabilities, ports } = report
+  const topIssues = vulnerabilities.slice(0, 6)
+  const total = Math.max(summary.total_cves, 1)
 
-export default function RiskOverview({ report }) {
-  if (!report) return null
-  const { summary, ports } = report
-
-  const severityData = [
-    { name: 'Critical', key: 'CRITICAL', value: summary.critical_count },
-    { name: 'High', key: 'HIGH', value: summary.high_count },
-    { name: 'Medium', key: 'MEDIUM', value: summary.medium_count },
-    { name: 'Low', key: 'LOW', value: summary.low_count },
-  ].filter((d) => d.value > 0)
-
-  const portChartData = ports.map((p) => ({
-    port: `:${p.port}`,
-    service: p.product || p.service_guess,
-    cves: p.cves.length,
-    maxCvss: p.cves.reduce((m, c) => Math.max(m, c.cvss_score), 0),
-  }))
+  const breakdown = [
+    { key: 'CRITICAL', count: summary.critical_count },
+    { key: 'HIGH', count: summary.high_count },
+    { key: 'MEDIUM', count: summary.medium_count },
+    { key: 'LOW', count: summary.low_count },
+  ]
 
   return (
-    <section className="space-y-4">
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Overall Host Risk
-            </span>
-            <ShieldAlert className="h-5 w-5 text-rose-400" />
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      {/* Left: Top Priority Issues */}
+      <div className="lg:col-span-8">
+        <div className="rounded-2xl border border-zinc-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-4">
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-950">Top priority issues</h2>
+              <p className="mt-0.5 text-xs text-zinc-500">
+                Highest-risk vulnerabilities first. Click any item to inspect full details.
+              </p>
+            </div>
+            {vulnerabilities.length > topIssues.length && (
+              <button
+                type="button"
+                onClick={() => onSwitchTab('vulnerabilities')}
+                className="inline-flex items-center gap-1 text-xs font-medium text-zinc-600 transition hover:text-zinc-950"
+              >
+                View all {vulnerabilities.length}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
-          <div className="mt-3 flex items-baseline gap-3">
-            <span
-              className={`rounded-lg border px-2.5 py-1 text-lg font-bold ${
-                RISK_BADGE_STYLES[summary.overall_risk] || RISK_BADGE_STYLES.CLEAN
-              }`}
-            >
-              {summary.overall_risk}
-            </span>
-            <span className="font-mono text-sm text-slate-300">
-              Max CVSS {summary.max_cvss.toFixed(1)}
-            </span>
-          </div>
-          <p className="mt-2 text-xs text-slate-400">{report.scope_classification}</p>
-        </div>
 
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Open Ports Discovered
-            </span>
-            <Server className="h-5 w-5 text-cyan-400" />
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-white">{summary.open_ports_count}</span>
-            <span className="text-xs text-slate-400">
-              / {summary.total_ports_scanned} scanned
-            </span>
-          </div>
-          <p className="mt-2 text-xs text-slate-400">
-            {summary.fingerprinted_services} versioned • {summary.version_hidden_count} hidden-version guarded
-          </p>
-        </div>
+          {topIssues.length === 0 ? (
+            <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <p className="mt-3 text-sm font-medium text-zinc-900">No known vulnerabilities matched</p>
+              <p className="mt-1 max-w-sm text-xs text-zinc-500">
+                None of the fingerprinted services matched known CVEs in NIST NVD.
+              </p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-zinc-100">
+              {topIssues.map((v, idx) => {
+                const meta = SEV_META[v.severity] || SEV_META.NONE
+                return (
+                  <li key={`${v.cve_id}-${v.port}-${idx}`}>
+                    <button
+                      type="button"
+                      onClick={() => onSelectVuln(v)}
+                      className="flex w-full items-start justify-between gap-4 px-5 py-3.5 text-left transition hover:bg-zinc-50"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`h-2 w-2 rounded-full ${meta.dot}`} />
+                          <span className="font-mono text-xs font-semibold text-zinc-950">
+                            {v.cve_id}
+                          </span>
+                          <span className="text-xs text-zinc-400">·</span>
+                          <span className="text-xs font-medium text-zinc-700">
+                            {v.affected_service} {v.affected_version}
+                          </span>
+                          <span className="font-mono text-[11px] text-zinc-400">:{v.port}</span>
+                        </div>
+                        <p className="mt-1 line-clamp-1 text-xs text-zinc-500">{v.description}</p>
+                      </div>
 
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Correlated CVEs
-            </span>
-            <Bug className="h-5 w-5 text-orange-400" />
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-white">{summary.total_cves}</span>
-            <span className="text-xs text-rose-400 font-medium">
-              {summary.critical_count} Critical
-            </span>
-            <span className="text-xs text-orange-400 font-medium">
-              {summary.high_count} High
-            </span>
-          </div>
-          <p className="mt-2 text-xs text-slate-400">
-            {summary.medium_count} Medium • {summary.low_count} Low (ranked by CVSS)
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              NVD + SQLite Cache
-            </span>
-            <Database className="h-5 w-5 text-emerald-400" />
-          </div>
-          <div className="mt-3 flex items-baseline gap-3">
-            <span className="text-3xl font-bold text-emerald-300">{summary.cache_hits}</span>
-            <span className="text-xs text-slate-400">cache hits</span>
-            <span className="text-slate-600">|</span>
-            <span className="text-xl font-semibold text-cyan-300">{summary.live_nvd_queries}</span>
-            <span className="text-xs text-slate-400">live NVD</span>
-          </div>
-          <p className="mt-2 text-xs text-slate-400">
-            Re-run the same scan to observe instant SQLite cache acceleration.
-          </p>
+                      <span
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums ring-1 ring-inset ${meta.pill}`}
+                      >
+                        {v.cvss_score.toFixed(1)}
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </div>
       </div>
 
-      {/* Charts */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Severity Donut */}
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-          <h3 className="mb-3 text-sm font-semibold text-white">CVSS Severity Breakdown</h3>
-          {severityData.length === 0 ? (
-            <div className="flex h-56 items-center justify-center rounded-xl border border-dashed border-slate-800 text-sm text-slate-400">
-              No CVEs detected on this target.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-2">
-              <div className="h-56">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={severityData}
-                      dataKey="value"
-                      nameKey="name"
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={52}
-                      outerRadius={82}
-                      paddingAngle={3}
-                    >
-                      {severityData.map((entry) => (
-                        <Cell key={entry.key} fill={SEVERITY_COLORS[entry.key]} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0f172a',
-                        borderColor: '#334155',
-                        borderRadius: '0.75rem',
-                        color: '#f8fafc',
-                        fontSize: '12px',
-                      }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="space-y-2.5">
-                {severityData.map((item) => (
+      {/* Right: Severity Distribution + Services Summary */}
+      <div className="space-y-6 lg:col-span-4">
+        {/* Severity Breakdown */}
+        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          <h3 className="text-sm font-semibold text-zinc-950">Severity breakdown</h3>
+          <p className="mt-0.5 text-xs text-zinc-500">CVSS v3 risk distribution</p>
+
+          {/* Stacked Progress Bar */}
+          <div className="mt-4 flex h-2.5 w-full overflow-hidden rounded-full bg-zinc-100">
+            {summary.total_cves > 0 &&
+              breakdown.map((item) =>
+                item.count > 0 ? (
                   <div
                     key={item.key}
-                    className="flex items-center justify-between rounded-lg bg-slate-950/70 px-3 py-2 text-xs"
-                  >
-                    <span className="flex items-center gap-2 font-medium text-slate-200">
-                      <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: SEVERITY_COLORS[item.key] }}
-                      />
-                      {item.name}
-                    </span>
-                    <span className="font-mono font-semibold text-white">{item.value}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+                    style={{ width: `${(item.count / total) * 100}%` }}
+                    className={SEV_META[item.key].bar}
+                    title={`${SEV_META[item.key].label}: ${item.count}`}
+                  />
+                ) : null,
+              )}
+          </div>
+
+          <dl className="mt-4 space-y-2.5">
+            {breakdown.map((item) => {
+              const meta = SEV_META[item.key]
+              return (
+                <div key={item.key} className="flex items-center justify-between text-xs">
+                  <dt className="flex items-center gap-2 text-zinc-600">
+                    <span className={`h-2 w-2 rounded-full ${meta.dot}`} />
+                    {meta.label}
+                  </dt>
+                  <dd className="font-mono font-medium tabular-nums text-zinc-900">
+                    {item.count}
+                  </dd>
+                </div>
+              )
+            })}
+          </dl>
         </div>
 
-        {/* Port Risk Bar Chart */}
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
-          <h3 className="mb-3 text-sm font-semibold text-white">CVEs &amp; Max CVSS by Open Port</h3>
-          {portChartData.length === 0 ? (
-            <div className="flex h-56 items-center justify-center rounded-xl border border-dashed border-slate-800 text-sm text-slate-400">
-              No open ports to chart.
-            </div>
+        {/* Exposed Services Mini-Card */}
+        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-zinc-950">Open services</h3>
+            <button
+              type="button"
+              onClick={() => onSwitchTab('ports')}
+              className="text-xs font-medium text-zinc-500 hover:text-zinc-950"
+            >
+              Details
+            </button>
+          </div>
+
+          {ports.length === 0 ? (
+            <p className="mt-3 text-xs text-zinc-500">No open ports detected.</p>
           ) : (
-            <div className="h-56">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={portChartData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="port" stroke="#94a3b8" fontSize={12} />
-                  <YAxis stroke="#94a3b8" fontSize={12} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#0f172a',
-                      borderColor: '#334155',
-                      borderRadius: '0.75rem',
-                      color: '#f8fafc',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Bar dataKey="cves" name="CVE Count" fill="#06b6d4" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="maxCvss" name="Max CVSS" fill="#f97316" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <ul className="mt-3 divide-y divide-zinc-100">
+              {ports.map((p) => (
+                <li key={p.port} className="flex items-center justify-between py-2 text-xs">
+                  <div className="min-w-0">
+                    <span className="font-mono font-medium text-zinc-900">:{p.port}</span>
+                    <span className="ml-2 text-zinc-600">
+                      {p.product || p.service_guess}
+                      {p.version ? ` ${p.version}` : ''}
+                    </span>
+                  </div>
+                  {p.cve_status === 'skipped_no_version' ? (
+                    <span className="text-[11px] text-zinc-400">Version hidden</span>
+                  ) : (
+                    <span
+                      className={`font-mono font-medium tabular-nums ${
+                        p.cves.length > 0 ? 'text-red-600' : 'text-emerald-600'
+                      }`}
+                    >
+                      {p.cves.length} {p.cves.length === 1 ? 'issue' : 'issues'}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </div>
-    </section>
+    </div>
   )
 }
