@@ -1,5 +1,5 @@
-import React, { useState } from 'react'
-import { Search, SlidersHorizontal, Loader2, ChevronDown, Lock } from 'lucide-react'
+import React, { useEffect, useRef, useState } from 'react'
+import { Play, SlidersHorizontal, Loader2, ChevronDown, Lock, Check } from 'lucide-react'
 
 const PRESETS = [
   {
@@ -12,7 +12,8 @@ const PRESETS = [
     id: 'common',
     label: 'Common Local Ports',
     target: '127.0.0.1',
-    portsText: '21, 22, 25, 80, 443, 445, 3000, 3306, 5173, 5432, 6379, 8000, 18021, 18022, 18080, 18081, 18082',
+    portsText:
+      '21, 22, 25, 80, 443, 445, 3000, 3306, 5173, 5432, 6379, 8000, 18021, 18022, 18080, 18081, 18082',
   },
   {
     id: 'range',
@@ -24,7 +25,7 @@ const PRESETS = [
   },
 ]
 
-export default function ScanLauncher({ onLaunch, isScanning, compact = false }) {
+export default function ScanLauncher({ onLaunch, isScanning }) {
   const [target, setTarget] = useState('127.0.0.1')
   const [presetId, setPresetId] = useState('demo')
   const [usePortList, setUsePortList] = useState(true)
@@ -34,7 +35,21 @@ export default function ScanLauncher({ onLaunch, isScanning, compact = false }) 
   const [mode, setMode] = useState('auto')
   const [bypassCache, setBypassCache] = useState(false)
   const [showOptions, setShowOptions] = useState(false)
+  const [presetOpen, setPresetOpen] = useState(false)
   const [localError, setLocalError] = useState('')
+  const presetRef = useRef(null)
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (presetRef.current && !presetRef.current.contains(e.target)) {
+        setPresetOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutside)
+    return () => document.removeEventListener('mousedown', handleOutside)
+  }, [])
+
+  const activePreset = PRESETS.find((p) => p.id === presetId) || PRESETS[0]
 
   const handlePresetChange = (id) => {
     setPresetId(id)
@@ -84,107 +99,137 @@ export default function ScanLauncher({ onLaunch, isScanning, compact = false }) 
   }
 
   return (
-    <section className={compact ? '' : 'py-10'}>
-      {!compact && (
-        <div className="mx-auto mb-7 max-w-2xl text-center">
-          <h1 className="text-3xl font-semibold tracking-tight text-zinc-950 sm:text-4xl">
-            Find exposed services and prioritized risks
-          </h1>
-          <p className="mt-3 text-sm leading-relaxed text-zinc-600 sm:text-base">
-            Enter a local lab address to discover open ports, identify running software versions,
-            and rank known vulnerabilities by severity.
-          </p>
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className={compact ? '' : 'mx-auto max-w-3xl'}>
-        {/* Main Unified Command Bar */}
-        <div className="flex flex-col gap-2 rounded-2xl border border-zinc-200 bg-white p-2 shadow-[0_1px_3px_rgba(0,0,0,0.04)] transition focus-within:border-zinc-400 focus-within:ring-4 focus-within:ring-zinc-900/5 sm:flex-row sm:items-center">
-          <div className="flex flex-1 items-center gap-2.5 px-2.5">
-            <Search className="h-4 w-4 shrink-0 text-zinc-400" />
+    <section className="rounded-xl border border-[#E4E4DF] bg-white px-5 py-3.5 shadow-[0_1px_2px_rgba(24,24,20,0.03)]">
+      <form onSubmit={handleSubmit}>
+        <div className="grid grid-cols-1 items-end gap-3 lg:grid-cols-12">
+          {/* Target Input */}
+          <div className="lg:col-span-5">
+            <label className="mb-1 block text-xs font-medium text-[#3F3F46]">
+              Target IP / host
+            </label>
             <input
               type="text"
               value={target}
               onChange={(e) => setTarget(e.target.value)}
               placeholder="127.0.0.1 or 192.168.x.x"
-              className="w-full bg-transparent py-2 font-mono text-sm text-zinc-950 placeholder:text-zinc-400 focus:outline-none"
+              className="h-[38px] w-full rounded-[10px] border border-[#D8D8D2] bg-white px-3.5 font-mono text-sm text-[#18181B] placeholder:text-[#A1A1AA] transition focus:border-[#24483D] focus:outline-none focus:ring-2 focus:ring-[#24483D]/12"
               required
             />
           </div>
 
-          <div className="hidden h-6 w-px bg-zinc-200 sm:block" />
+          {/* Port Preset (Custom Dropdown — single crisp chevron across all browsers) */}
+          <div className="lg:col-span-3" ref={presetRef}>
+            <label className="mb-1 block text-xs font-medium text-[#3F3F46]">
+              Port preset
+            </label>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setPresetOpen((v) => !v)}
+                aria-haspopup="listbox"
+                aria-expanded={presetOpen}
+                className="flex h-[38px] w-full items-center justify-between rounded-[10px] border border-[#D8D8D2] bg-white px-3 text-sm text-[#18181B] transition hover:border-[#BDBDB5] focus:border-[#24483D] focus:outline-none focus:ring-2 focus:ring-[#24483D]/12"
+              >
+                <span className="truncate">{activePreset.label}</span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-[#71717A] transition-transform ${
+                    presetOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
 
-          {/* Preset Selector */}
-          <div className="relative px-1 sm:w-52">
-            <select
-              value={presetId}
-              onChange={(e) => handlePresetChange(e.target.value)}
-              aria-label="Port preset"
-              style={{ appearance: 'none', WebkitAppearance: 'none', MozAppearance: 'none' }}
-              className="w-full cursor-pointer appearance-none rounded-xl bg-zinc-50 py-2 pl-3 pr-8 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 focus:outline-none"
-            >
-              {PRESETS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-3.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
+              {presetOpen && (
+                <ul
+                  role="listbox"
+                  className="absolute left-0 right-0 z-30 mt-1.5 overflow-hidden rounded-[10px] border border-[#E4E4DF] bg-white py-1 shadow-lg"
+                >
+                  {PRESETS.map((p) => {
+                    const selected = p.id === presetId
+                    return (
+                      <li key={p.id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handlePresetChange(p.id)
+                            setPresetOpen(false)
+                          }}
+                          className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition ${
+                            selected
+                              ? 'bg-[#F5F8F6] font-semibold text-[#24483D]'
+                              : 'text-[#27272A] hover:bg-[#F8F8F5]'
+                          }`}
+                        >
+                          <span>{p.label}</span>
+                          {selected && <Check className="h-3.5 w-3.5 text-[#24483D]" />}
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
           </div>
 
-          {/* Options Button */}
-          <button
-            type="button"
-            onClick={() => setShowOptions((v) => !v)}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
-              showOptions
-                ? 'bg-zinc-100 text-zinc-950'
-                : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'
-            }`}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            Options
-          </button>
+          {/* Options Toggle */}
+          <div className="lg:col-span-2">
+            <button
+              type="button"
+              onClick={() => setShowOptions((v) => !v)}
+              className={`flex h-[38px] w-full items-center justify-center gap-2 rounded-[10px] border px-3 text-sm font-medium transition ${
+                showOptions
+                  ? 'border-[#24483D] bg-[#F5F5F1] text-[#24483D]'
+                  : 'border-[#D8D8D2] bg-white text-[#27272A] hover:bg-[#F8F8F5]'
+              }`}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              Options
+            </button>
+          </div>
 
-          {/* Primary Action */}
-          <button
-            type="submit"
-            disabled={isScanning}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-900 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {isScanning ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Scanning
-              </>
-            ) : (
-              'Run Scan'
-            )}
-          </button>
+          {/* Primary Evergreen CTA */}
+          <div className="lg:col-span-2">
+            <button
+              type="submit"
+              disabled={isScanning}
+              className="flex h-[38px] w-full items-center justify-center gap-2 rounded-[10px] bg-[#24483D] px-4 text-sm font-medium text-white transition hover:bg-[#1B372E] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isScanning ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Scanning...
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5" />
+                  Run Scan
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
-        {/* Quiet Scope Footnote */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-zinc-500">
+        {/* Scope Notice Row */}
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B6B66]">
           <span className="inline-flex items-center gap-1.5">
-            <Lock className="h-3 w-3 text-zinc-400" />
-            Restricted to authorized lab targets (localhost &amp; private networks)
+            <Lock className="h-3.5 w-3.5 text-[#71717A]" />
+            Authorized localhost and private lab networks only.
           </span>
-          {localError && <span className="font-medium text-red-600">{localError}</span>}
+          {localError && <span className="font-medium text-[#A61B29]">{localError}</span>}
         </div>
 
-        {/* Progressive Disclosure: Advanced Options Panel */}
+        {/* Collapsible Advanced Options */}
         {showOptions && (
-          <div className="mt-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          <div className="mt-3.5 border-t border-[#ECECE7] pt-3.5">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
               <div className="sm:col-span-7">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <label className="text-xs font-medium text-zinc-700">
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-xs font-medium text-[#3F3F46]">
                     {usePortList ? 'Ports to check' : 'Port range'}
                   </label>
                   <button
                     type="button"
                     onClick={() => setUsePortList((v) => !v)}
-                    className="text-xs font-medium text-zinc-500 underline-offset-2 hover:text-zinc-900 hover:underline"
+                    className="text-xs font-medium text-[#24483D] underline-offset-2 hover:underline"
                   >
                     Use {usePortList ? 'range' : 'list'} instead
                   </button>
@@ -195,7 +240,7 @@ export default function ScanLauncher({ onLaunch, isScanning, compact = false }) 
                     value={portsText}
                     onChange={(e) => setPortsText(e.target.value)}
                     placeholder="18021, 18022, 18080, 18081, 18082"
-                    className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-900 focus:border-zinc-400 focus:bg-white focus:outline-none"
+                    className="h-9 w-full rounded-[10px] border border-[#D8D8D2] bg-[#FAFAF7] px-3 font-mono text-xs text-[#18181B] focus:border-[#24483D] focus:bg-white focus:outline-none"
                   />
                 ) : (
                   <div className="grid grid-cols-2 gap-2">
@@ -205,7 +250,7 @@ export default function ScanLauncher({ onLaunch, isScanning, compact = false }) 
                       max={65535}
                       value={portStart}
                       onChange={(e) => setPortStart(e.target.value)}
-                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-900 focus:border-zinc-400 focus:bg-white focus:outline-none"
+                      className="h-9 w-full rounded-[10px] border border-[#D8D8D2] bg-[#FAFAF7] px-3 font-mono text-xs text-[#18181B] focus:border-[#24483D] focus:bg-white focus:outline-none"
                     />
                     <input
                       type="number"
@@ -213,20 +258,20 @@ export default function ScanLauncher({ onLaunch, isScanning, compact = false }) 
                       max={65535}
                       value={portEnd}
                       onChange={(e) => setPortEnd(e.target.value)}
-                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-900 focus:border-zinc-400 focus:bg-white focus:outline-none"
+                      className="h-9 w-full rounded-[10px] border border-[#D8D8D2] bg-[#FAFAF7] px-3 font-mono text-xs text-[#18181B] focus:border-[#24483D] focus:bg-white focus:outline-none"
                     />
                   </div>
                 )}
               </div>
 
               <div className="sm:col-span-5">
-                <label className="mb-1.5 block text-xs font-medium text-zinc-700">
+                <label className="mb-1 block text-xs font-medium text-[#3F3F46]">
                   Scan method
                 </label>
                 <select
                   value={mode}
                   onChange={(e) => setMode(e.target.value)}
-                  className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-900 focus:border-zinc-400 focus:bg-white focus:outline-none"
+                  className="h-9 w-full cursor-pointer rounded-[10px] border border-[#D8D8D2] bg-[#FAFAF7] px-3 text-xs text-[#18181B] focus:border-[#24483D] focus:bg-white focus:outline-none"
                 >
                   <option value="auto">Automatic (SYN with Socket fallback)</option>
                   <option value="connect">Standard TCP Socket</option>
@@ -235,15 +280,15 @@ export default function ScanLauncher({ onLaunch, isScanning, compact = false }) 
               </div>
             </div>
 
-            <div className="mt-3.5 border-t border-zinc-100 pt-3">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600">
+            <div className="mt-3">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#52525B]">
                 <input
                   type="checkbox"
                   checked={bypassCache}
                   onChange={(e) => setBypassCache(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900"
+                  className="h-3.5 w-3.5 rounded border-[#D4D4CE] accent-[#24483D]"
                 />
-                Skip local cache and query NIST NVD live
+                Skip local SQLite cache and query NIST NVD live
               </label>
             </div>
           </div>

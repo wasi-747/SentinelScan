@@ -1,20 +1,13 @@
 import React, { useEffect, useState } from 'react'
-import { Shield, History, Download, AlertCircle } from 'lucide-react'
+import { Shield, History, Download, FileText, AlertCircle } from 'lucide-react'
 import { api } from './api'
 import ScanLauncher from './components/ScanLauncher'
+import RiskHeroCard from './components/RiskHeroCard'
 import RiskOverview from './components/RiskOverview'
 import ServicesTable from './components/ServicesTable'
 import VulnerabilityList from './components/VulnerabilityList'
 import VulnerabilityDrawer from './components/VulnerabilityDrawer'
 import HistoryDrawer from './components/HistoryDrawer'
-
-const RISK_PILL = {
-  CRITICAL: 'bg-red-50 text-red-700 ring-red-600/20',
-  HIGH: 'bg-orange-50 text-orange-700 ring-orange-600/20',
-  MEDIUM: 'bg-amber-50 text-amber-800 ring-amber-600/20',
-  LOW: 'bg-blue-50 text-blue-700 ring-blue-600/20',
-  CLEAN: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
-}
 
 export default function App() {
   const [health, setHealth] = useState(null)
@@ -38,7 +31,7 @@ export default function App() {
       setHistory(scans)
       setCacheEntries(cache)
     } catch (err) {
-      setError(`Unable to reach scanner backend (${err.message}). Make sure FastAPI is running on 127.0.0.1:8000.`)
+      setError(`Unable to reach scanner backend (${err.message}). Make sure FastAPI is running.`)
     }
   }
 
@@ -96,56 +89,61 @@ export default function App() {
   const online = health?.status === 'ok'
 
   return (
-    <div className="min-h-screen bg-zinc-50 text-zinc-900">
-      {/* Minimal Top Navbar */}
-      <header className="sticky top-0 z-20 border-b border-zinc-200/80 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-white">
-              <Shield className="h-4 w-4" />
+    <div className="min-h-screen bg-[#F5F5F1] text-[#18181B]">
+      {/* Full-Width Top Navigation (No Sidebar) */}
+      <header className="sticky top-0 z-20 border-b border-[#E4E4DF] bg-[#F8F8F5]/95 backdrop-blur">
+        <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between px-5 sm:px-8">
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2.5">
+              <Shield className="h-5 w-5 text-[#18181B]" strokeWidth={2.2} />
+              <span className="text-base font-bold tracking-tight text-[#18181B]">
+                SentinelScan
+              </span>
             </div>
-            <span className="text-sm font-semibold tracking-tight text-zinc-950">
-              SentinelScan
+
+            <span className="hidden h-4 w-px bg-[#DCDCD6] sm:inline-block" />
+
+            <span className="hidden items-center gap-1.5 text-xs text-[#52525B] sm:inline-flex">
+              <span
+                className={`h-2 w-2 rounded-full ${online ? 'bg-[#2A7A4B]' : 'bg-[#A61B29]'}`}
+              />
+              Engine:{' '}
+              <strong className={online ? 'font-semibold text-[#2A7A4B]' : 'font-semibold text-[#A61B29]'}>
+                {online ? 'Ready' : 'Offline'}
+              </strong>
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="hidden items-center gap-1.5 text-xs text-zinc-500 sm:inline-flex">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${online ? 'bg-emerald-500' : 'bg-red-500'}`}
-              />
-              {online ? 'Ready' : 'Offline'}
-            </span>
-
+          <div className="flex items-center gap-3 text-xs font-medium text-[#27272A]">
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 hover:text-zinc-950"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 transition hover:bg-[#ECECE7] hover:text-[#18181B]"
             >
-              <History className="h-3.5 w-3.5 text-zinc-500" />
-              History
+              <History className="h-4 w-4 text-[#52525B]" />
+              <span>History</span>
               {history.length > 0 && (
-                <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
-                  {history.length}
-                </span>
+                <span className="font-mono text-[11px] text-[#24483D]">({history.length})</span>
               )}
             </button>
 
             {report && (
               <>
+                <span className="h-4 w-px bg-[#DCDCD6]" />
                 <a
                   href={api.exportJsonUrl(report.scan_id)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 transition hover:bg-[#ECECE7] hover:text-[#18181B]"
                 >
-                  <Download className="h-3.5 w-3.5 text-zinc-500" />
-                  JSON
+                  <Download className="h-4 w-4 text-[#52525B]" />
+                  <span>Export JSON</span>
                 </a>
+                <span className="h-4 w-px bg-[#DCDCD6]" />
                 <a
                   href={api.exportPdfUrl(report.scan_id)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 transition hover:bg-[#ECECE7] hover:text-[#18181B]"
                 >
-                  <Download className="h-3.5 w-3.5" />
-                  PDF Report
+                  <FileText className="h-4 w-4 text-[#52525B]" />
+                  <span>PDF Report</span>
                 </a>
               </>
             )}
@@ -153,99 +151,38 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-[1280px] space-y-5 px-5 py-5 sm:px-8">
         {error && (
-          <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+          <div className="flex items-start gap-2.5 rounded-xl border border-[#A61B29]/25 bg-[#FDF2F3] px-4 py-3 text-xs text-[#A61B29]">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        {/* Scan Input Bar */}
-        <ScanLauncher onLaunch={handleLaunchScan} isScanning={isScanning} compact={Boolean(report)} />
+        {/* Compact Single-Row Scan Launcher */}
+        <ScanLauncher onLaunch={handleLaunchScan} isScanning={isScanning} />
 
-        {/* Results Workspace */}
+        {/* Empty Landing Prompt (Before First Scan) */}
+        {!report && !isScanning && (
+          <section className="rounded-xl border border-[#E4E4DF] bg-white px-6 py-14 text-center shadow-[0_1px_2px_rgba(24,24,20,0.03)]">
+            <h1 className="text-xl font-semibold tracking-tight text-[#18181B]">
+              Ready to audit your authorized lab target
+            </h1>
+            <p className="mx-auto mt-2 max-w-lg text-sm text-[#52525B]">
+              Click <strong className="font-medium text-[#24483D]">Run Scan</strong> above to
+              discover open ports, extract service banners and HTTP headers, and correlate
+              version-based CVE findings ranked by CVSS score.
+            </p>
+          </section>
+        )}
+
+        {/* Scan Results Workspace */}
         {report && (
-          <div className="mt-7 space-y-6">
-            {/* Compact Target Verdict Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="font-mono text-lg font-semibold text-zinc-950">
-                  {report.target}
-                </h1>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${
-                    RISK_PILL[report.summary.overall_risk] || RISK_PILL.CLEAN
-                  }`}
-                >
-                  {report.summary.overall_risk === 'CLEAN'
-                    ? 'Clean'
-                    : `${report.summary.overall_risk.charAt(0) + report.summary.overall_risk.slice(1).toLowerCase()} Risk`}
-                </span>
-              </div>
+          <>
+            <RiskHeroCard report={report} />
 
-              <div className="text-xs text-zinc-500 tabular-nums">
-                Scanned in <strong className="font-medium text-zinc-800">{report.duration_ms} ms</strong>
-                {' · '}
-                {report.summary.cache_hits > 0 && report.summary.live_nvd_queries === 0
-                  ? 'Served from local cache'
-                  : `${report.summary.live_nvd_queries} live NVD ${report.summary.live_nvd_queries === 1 ? 'query' : 'queries'}`}
-              </div>
-            </div>
-
-            {/* Unified 4-Metric Stat Strip */}
-            <div className="grid grid-cols-2 divide-y divide-zinc-100 rounded-2xl border border-zinc-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-              <div className="p-4 sm:px-5">
-                <div className="text-xs text-zinc-500">Highest CVSS</div>
-                <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-zinc-950">
-                  {report.summary.max_cvss.toFixed(1)}
-                  <span className="text-xs font-normal text-zinc-400"> / 10</span>
-                </div>
-              </div>
-
-              <div className="p-4 sm:px-5">
-                <div className="text-xs text-zinc-500">Vulnerabilities</div>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <span className="font-mono text-2xl font-semibold tabular-nums text-zinc-950">
-                    {report.summary.total_cves}
-                  </span>
-                  {report.summary.critical_count > 0 && (
-                    <span className="text-xs font-medium text-red-600">
-                      {report.summary.critical_count} critical
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="p-4 sm:px-5">
-                <div className="text-xs text-zinc-500">Open Ports</div>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <span className="font-mono text-2xl font-semibold tabular-nums text-zinc-950">
-                    {report.summary.open_ports_count}
-                  </span>
-                  <span className="text-xs text-zinc-400">
-                    of {report.summary.total_ports_scanned}
-                  </span>
-                </div>
-              </div>
-
-              <div className="p-4 sm:px-5">
-                <div className="text-xs text-zinc-500">Cache Hits</div>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <span className="font-mono text-2xl font-semibold tabular-nums text-zinc-950">
-                    {report.summary.cache_hits}
-                  </span>
-                  <span className="text-xs text-zinc-400">
-                    {report.summary.live_nvd_queries > 0
-                      ? `+ ${report.summary.live_nvd_queries} live`
-                      : 'all cached'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Clean Navigation Tabs */}
-            <nav className="flex items-center gap-6 border-b border-zinc-200 text-sm">
+            {/* Clean Underline Tabs */}
+            <nav className="flex items-center gap-7 border-b border-[#E0E0DA] pt-1">
               {[
                 { id: 'overview', label: 'Overview' },
                 {
@@ -265,31 +202,26 @@ export default function App() {
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative flex items-center gap-2 pb-3 text-xs font-medium transition sm:text-sm ${
-                      active ? 'text-zinc-950' : 'text-zinc-500 hover:text-zinc-800'
+                    className={`relative flex items-center gap-2 pb-2.5 text-sm transition ${
+                      active
+                        ? 'font-semibold text-[#18181B]'
+                        : 'font-medium text-[#52525B] hover:text-[#18181B]'
                     }`}
                   >
-                    {tab.label}
+                    <span>{tab.label}</span>
                     {typeof tab.count === 'number' && (
-                      <span
-                        className={`rounded-full px-2 py-0.5 font-mono text-[11px] tabular-nums ${
-                          active
-                            ? 'bg-zinc-900 text-white'
-                            : 'bg-zinc-200/70 text-zinc-600'
-                        }`}
-                      >
+                      <span className="font-mono text-xs font-semibold text-[#24483D] tabular-nums">
                         {tab.count}
                       </span>
                     )}
                     {active && (
-                      <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-zinc-950" />
+                      <span className="absolute inset-x-0 -bottom-px h-0.5 bg-[#24483D]" />
                     )}
                   </button>
                 )
               })}
             </nav>
 
-            {/* Active Tab View */}
             {activeTab === 'overview' && (
               <RiskOverview
                 report={report}
@@ -312,7 +244,7 @@ export default function App() {
                 onClearCache={handleClearCache}
               />
             )}
-          </div>
+          </>
         )}
       </main>
 

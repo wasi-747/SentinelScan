@@ -23,20 +23,20 @@ export default function HistoryDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
-        className="fixed inset-0 bg-zinc-950/20 backdrop-blur-[1px]"
+        className="fixed inset-0 bg-[#18181B]/25 backdrop-blur-[1px]"
         onClick={onClose}
         aria-hidden="true"
       />
-      <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-zinc-200 bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-4">
+      <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-[#E4E4DF] bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[#ECECE7] px-6 py-4">
           <div>
-            <h2 className="text-sm font-semibold text-zinc-950">Scan history</h2>
-            <p className="text-xs text-zinc-500">{history.length} saved reports</p>
+            <h2 className="text-sm font-semibold text-[#18181B]">Scan history</h2>
+            <p className="text-xs text-[#6B6B66]">{history.length} saved reports</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700"
+            className="rounded-lg p-1.5 text-[#71717A] transition hover:bg-[#F5F5F1] hover:text-[#18181B]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -44,7 +44,7 @@ export default function HistoryDrawer({
 
         <div className="flex-1 overflow-y-auto p-4">
           {history.length === 0 ? (
-            <p className="py-12 text-center text-xs text-zinc-400">
+            <p className="py-12 text-center text-xs text-[#71717A]">
               No previous scans saved yet.
             </p>
           ) : (
@@ -60,23 +60,23 @@ export default function HistoryDrawer({
                     }}
                     className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3.5 py-3 transition ${
                       isSelected
-                        ? 'border-zinc-900 bg-zinc-50'
-                        : 'border-zinc-200 bg-white hover:border-zinc-300 hover:bg-zinc-50'
+                        ? 'border-[#24483D] bg-[#F5F8F6]'
+                        : 'border-[#E4E4DF] bg-white hover:border-[#CBCBC4] hover:bg-[#FAFAF7]'
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-zinc-950">
+                        <span className="font-mono text-xs font-semibold text-[#18181B]">
                           {item.target}
                         </span>
-                        <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700">
+                        <span className="rounded bg-[#F2F2ED] px-1.5 py-0.5 text-[10px] font-medium text-[#3F3F46]">
                           {item.overall_risk}
                         </span>
                       </div>
-                      <div className="mt-1 text-[11px] text-zinc-500">
+                      <div className="mt-1 text-[11px] text-[#52525B]">
                         {item.open_ports_count} ports · {item.total_cves} issues · {item.duration_ms} ms
                       </div>
-                      <div className="mt-0.5 text-[11px] text-zinc-400">
+                      <div className="mt-0.5 text-[11px] text-[#71717A]">
                         {new Date(item.created_at).toLocaleString()}
                       </div>
                     </div>
@@ -86,7 +86,7 @@ export default function HistoryDrawer({
                         e.stopPropagation()
                         onDeleteScan(item.scan_id)
                       }}
-                      className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-red-50 hover:text-red-600"
+                      className="rounded-lg p-1.5 text-[#71717A] transition hover:bg-[#FDF2F3] hover:text-[#A61B29]"
                       title="Delete report"
                     >
                       <Trash2 className="h-3.5 w-3.5" />

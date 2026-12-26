@@ -1,179 +1,204 @@
 import React from 'react'
-import { ArrowRight, ShieldCheck } from 'lucide-react'
+import { ChevronRight, ShieldCheck } from 'lucide-react'
 
-const SEV_META = {
-  CRITICAL: { label: 'Critical', dot: 'bg-red-600', bar: 'bg-red-500', pill: 'bg-red-50 text-red-700 ring-red-600/15' },
-  HIGH: { label: 'High', dot: 'bg-orange-500', bar: 'bg-orange-500', pill: 'bg-orange-50 text-orange-700 ring-orange-600/15' },
-  MEDIUM: { label: 'Medium', dot: 'bg-amber-500', bar: 'bg-amber-400', pill: 'bg-amber-50 text-amber-800 ring-amber-600/15' },
-  LOW: { label: 'Low', dot: 'bg-blue-500', bar: 'bg-blue-400', pill: 'bg-blue-50 text-blue-700 ring-blue-600/15' },
-  NONE: { label: 'Info', dot: 'bg-zinc-400', bar: 'bg-zinc-300', pill: 'bg-zinc-100 text-zinc-700 ring-zinc-500/15' },
+const SCORE_TEXT = {
+  CRITICAL: 'text-[#A61B29]',
+  HIGH: 'text-[#E66A1F]',
+  MEDIUM: 'text-[#B57B00]',
+  LOW: 'text-[#52525B]',
+  NONE: 'text-[#71717A]',
+}
+
+function shortServiceName(service) {
+  if (service === 'Apache HTTP Server') return 'Apache'
+  return service
 }
 
 export default function RiskOverview({ report, onSelectVuln, onSwitchTab }) {
   const { summary, vulnerabilities, ports } = report
-  const topIssues = vulnerabilities.slice(0, 6)
-  const total = Math.max(summary.total_cves, 1)
+  const topIssues = vulnerabilities.slice(0, 4)
+  const total = summary.total_cves
 
-  const breakdown = [
-    { key: 'CRITICAL', count: summary.critical_count },
-    { key: 'HIGH', count: summary.high_count },
-    { key: 'MEDIUM', count: summary.medium_count },
-    { key: 'LOW', count: summary.low_count },
+  const segments = [
+    { key: 'CRITICAL', label: 'Critical', count: summary.critical_count, bg: 'bg-[#A61B29]' },
+    { key: 'HIGH', label: 'High', count: summary.high_count, bg: 'bg-[#E66A1F]' },
+    { key: 'MEDIUM', label: 'Medium', count: summary.medium_count, bg: 'bg-[#F0B429]' },
+    { key: 'LOW', label: 'Low', count: summary.low_count, bg: 'bg-[#D9D9D4]', darkText: true },
   ]
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-      {/* Left: Top Priority Issues */}
-      <div className="lg:col-span-8">
-        <div className="rounded-2xl border border-zinc-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-          <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-4">
-            <div>
-              <h2 className="text-sm font-semibold text-zinc-950">Top priority issues</h2>
-              <p className="mt-0.5 text-xs text-zinc-500">
-                Highest-risk vulnerabilities first. Click any item to inspect full details.
-              </p>
+    <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-12">
+      {/* Left: Top Priority Issues Table */}
+      <div className="flex flex-col rounded-xl border border-[#E4E4DF] bg-white shadow-[0_1px_2px_rgba(24,24,20,0.03)] lg:col-span-7">
+        <div className="px-5 pt-5 pb-3.5">
+          <h2 className="text-base font-semibold text-[#18181B]">Top priority issues</h2>
+        </div>
+
+        {topIssues.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center px-6 py-14 text-center">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#EBF2EE] text-[#24483D]">
+              <ShieldCheck className="h-5 w-5" />
             </div>
-            {vulnerabilities.length > topIssues.length && (
-              <button
-                type="button"
-                onClick={() => onSwitchTab('vulnerabilities')}
-                className="inline-flex items-center gap-1 text-xs font-medium text-zinc-600 transition hover:text-zinc-950"
-              >
-                View all {vulnerabilities.length}
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            )}
+            <p className="mt-3 text-sm font-medium text-[#18181B]">No known vulnerabilities matched</p>
+            <p className="mt-1 max-w-sm text-xs text-[#6B6B66]">
+              None of the detected service versions matched known CVEs in NIST NVD.
+            </p>
           </div>
-
-          {topIssues.length === 0 ? (
-            <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-                <ShieldCheck className="h-5 w-5" />
-              </div>
-              <p className="mt-3 text-sm font-medium text-zinc-900">No known vulnerabilities matched</p>
-              <p className="mt-1 max-w-sm text-xs text-zinc-500">
-                None of the fingerprinted services matched known CVEs in NIST NVD.
-              </p>
-            </div>
-          ) : (
-            <ul className="divide-y divide-zinc-100">
-              {topIssues.map((v, idx) => {
-                const meta = SEV_META[v.severity] || SEV_META.NONE
-                return (
-                  <li key={`${v.cve_id}-${v.port}-${idx}`}>
-                    <button
-                      type="button"
-                      onClick={() => onSelectVuln(v)}
-                      className="flex w-full items-start justify-between gap-4 px-5 py-3.5 text-left transition hover:bg-zinc-50"
+        ) : (
+          <div className="flex-1 overflow-x-auto px-5">
+            <table className="w-full min-w-[540px] text-left">
+              <thead>
+                <tr className="border-y border-[#ECECE7] bg-[#F8F8F5] text-xs font-medium text-[#52525B]">
+                  <th className="py-2.5 pl-3 pr-3">CVE ID</th>
+                  <th className="py-2.5 px-3">Description</th>
+                  <th className="py-2.5 px-3">Affected service</th>
+                  <th className="py-2.5 pl-3 pr-2 text-right">CVSS</th>
+                  <th className="w-7 py-2.5 pr-2" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EFEFEA] text-[13px]">
+                {topIssues.map((v, idx) => (
+                  <tr
+                    key={`${v.cve_id}-${v.port}-${idx}`}
+                    onClick={() => onSelectVuln(v)}
+                    className="cursor-pointer transition hover:bg-[#FAFAF7]"
+                  >
+                    <td className="whitespace-nowrap py-3.5 pl-3 pr-3 font-mono text-xs font-semibold text-[#18181B]">
+                      {v.cve_id}
+                    </td>
+                    <td className="max-w-[260px] py-3.5 px-3 text-xs leading-relaxed text-[#3F3F46]">
+                      <p className="line-clamp-2">{v.description}</p>
+                    </td>
+                    <td className="whitespace-nowrap py-3.5 px-3 font-mono text-xs text-[#27272A]">
+                      {shortServiceName(v.affected_service)} {v.affected_version}{' '}
+                      <span className="text-[#71717A]">:{v.port}</span>
+                    </td>
+                    <td
+                      className={`whitespace-nowrap py-3.5 pl-3 pr-2 text-right font-mono text-sm font-bold tabular-nums ${
+                        SCORE_TEXT[v.severity] || SCORE_TEXT.NONE
+                      }`}
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className={`h-2 w-2 rounded-full ${meta.dot}`} />
-                          <span className="font-mono text-xs font-semibold text-zinc-950">
-                            {v.cve_id}
-                          </span>
-                          <span className="text-xs text-zinc-400">·</span>
-                          <span className="text-xs font-medium text-zinc-700">
-                            {v.affected_service} {v.affected_version}
-                          </span>
-                          <span className="font-mono text-[11px] text-zinc-400">:{v.port}</span>
-                        </div>
-                        <p className="mt-1 line-clamp-1 text-xs text-zinc-500">{v.description}</p>
-                      </div>
+                      {v.cvss_score.toFixed(1)}
+                    </td>
+                    <td className="py-3.5 pr-2 text-right text-[#71717A]">
+                      <ChevronRight className="inline h-4 w-4" />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
-                      <span
-                        className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums ring-1 ring-inset ${meta.pill}`}
-                      >
-                        {v.cvss_score.toFixed(1)}
-                      </span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
+        {/* Footer with Disclaimer */}
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-[#ECECE7] px-5 py-3.5 text-xs">
+          {total > 0 ? (
+            <button
+              type="button"
+              onClick={() => onSwitchTab('vulnerabilities')}
+              className="font-medium text-[#24483D] underline decoration-[#24483D]/50 underline-offset-4 transition hover:text-[#1B372E] hover:decoration-[#24483D]"
+            >
+              View all {total} vulnerabilities →
+            </button>
+          ) : (
+            <span className="text-[#71717A]">0 version-based CVE matches</span>
           )}
+          <span className="text-[#6B6B66]">
+            Version-based matches only; exploitability is not verified.
+          </span>
         </div>
       </div>
 
-      {/* Right: Severity Distribution + Services Summary */}
-      <div className="space-y-6 lg:col-span-4">
-        {/* Severity Breakdown */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-          <h3 className="text-sm font-semibold text-zinc-950">Severity breakdown</h3>
-          <p className="mt-0.5 text-xs text-zinc-500">CVSS v3 risk distribution</p>
+      {/* Right Column: Severity Breakdown + Open Services */}
+      <div className="flex flex-col gap-5 lg:col-span-5">
+        {/* Severity Breakdown Card */}
+        <div className="rounded-xl border border-[#E4E4DF] bg-white p-5 shadow-[0_1px_2px_rgba(24,24,20,0.03)]">
+          <h2 className="text-base font-semibold text-[#18181B]">Severity breakdown</h2>
 
-          {/* Stacked Progress Bar */}
-          <div className="mt-4 flex h-2.5 w-full overflow-hidden rounded-full bg-zinc-100">
-            {summary.total_cves > 0 &&
-              breakdown.map((item) =>
-                item.count > 0 ? (
+          {/* Segmented Horizontal Bar */}
+          <div className="mt-3.5 flex h-7 w-full gap-0.5 overflow-hidden rounded-md bg-[#ECECE7]">
+            {total > 0 &&
+              segments.map((seg) => {
+                if (seg.count === 0) return null
+                const pct = (seg.count / total) * 100
+                return (
                   <div
-                    key={item.key}
-                    style={{ width: `${(item.count / total) * 100}%` }}
-                    className={SEV_META[item.key].bar}
-                    title={`${SEV_META[item.key].label}: ${item.count}`}
-                  />
-                ) : null,
-              )}
+                    key={seg.key}
+                    style={{ width: `${pct}%` }}
+                    className={`flex items-center justify-center font-mono text-[11px] font-semibold tabular-nums ${seg.bg} ${
+                      seg.darkText ? 'text-[#27272A]' : 'text-white'
+                    }`}
+                    title={`${seg.label}: ${seg.count} / ${total}`}
+                  >
+                    {pct >= 12 ? `${seg.count} / ${total}` : ''}
+                  </div>
+                )
+              })}
           </div>
 
-          <dl className="mt-4 space-y-2.5">
-            {breakdown.map((item) => {
-              const meta = SEV_META[item.key]
-              return (
-                <div key={item.key} className="flex items-center justify-between text-xs">
-                  <dt className="flex items-center gap-2 text-zinc-600">
-                    <span className={`h-2 w-2 rounded-full ${meta.dot}`} />
-                    {meta.label}
-                  </dt>
-                  <dd className="font-mono font-medium tabular-nums text-zinc-900">
-                    {item.count}
-                  </dd>
-                </div>
-              )
-            })}
-          </dl>
+          {/* Legend Row */}
+          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-[#3F3F46]">
+            {segments.map((seg) => (
+              <span key={seg.key} className="inline-flex items-center gap-1.5 tabular-nums">
+                <span className={`h-2.5 w-2.5 rounded-[3px] ${seg.bg}`} />
+                {seg.label}: <strong className="font-medium text-[#18181B]">{seg.count}</strong>
+              </span>
+            ))}
+          </div>
         </div>
 
-        {/* Exposed Services Mini-Card */}
-        <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-zinc-950">Open services</h3>
+        {/* Open Services Card (Single Details Link beside Heading) */}
+        <div className="flex flex-1 flex-col rounded-xl border border-[#E4E4DF] bg-white p-5 shadow-[0_1px_2px_rgba(24,24,20,0.03)]">
+          <div className="flex items-center justify-between gap-2 pb-2">
+            <h2 className="text-base font-semibold text-[#18181B]">Open services</h2>
             <button
               type="button"
               onClick={() => onSwitchTab('ports')}
-              className="text-xs font-medium text-zinc-500 hover:text-zinc-950"
+              className="text-xs font-medium text-[#24483D] underline decoration-[#24483D]/50 underline-offset-4 transition hover:text-[#1B372E] hover:decoration-[#24483D]"
             >
-              Details
+              Details →
             </button>
           </div>
 
           {ports.length === 0 ? (
-            <p className="mt-3 text-xs text-zinc-500">No open ports detected.</p>
+            <p className="py-6 text-center text-xs text-[#6B6B66]">No open ports detected.</p>
           ) : (
-            <ul className="mt-3 divide-y divide-zinc-100">
-              {ports.map((p) => (
-                <li key={p.port} className="flex items-center justify-between py-2 text-xs">
-                  <div className="min-w-0">
-                    <span className="font-mono font-medium text-zinc-900">:{p.port}</span>
-                    <span className="ml-2 text-zinc-600">
-                      {p.product || p.service_guess}
-                      {p.version ? ` ${p.version}` : ''}
-                    </span>
-                  </div>
-                  {p.cve_status === 'skipped_no_version' ? (
-                    <span className="text-[11px] text-zinc-400">Version hidden</span>
-                  ) : (
-                    <span
-                      className={`font-mono font-medium tabular-nums ${
-                        p.cves.length > 0 ? 'text-red-600' : 'text-emerald-600'
-                      }`}
-                    >
-                      {p.cves.length} {p.cves.length === 1 ? 'issue' : 'issues'}
-                    </span>
-                  )}
-                </li>
-              ))}
+            <ul className="divide-y divide-[#EFEFEA] text-xs">
+              {ports.map((p) => {
+                const count = p.cves.length
+                return (
+                  <li
+                    key={p.port}
+                    onClick={() => onSwitchTab('ports')}
+                    className="grid cursor-pointer grid-cols-12 items-center gap-2 py-2.5 transition hover:bg-[#FAFAF7]"
+                  >
+                    <div className="col-span-7 flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-[#18181B]">
+                        {p.product || p.service_guess}
+                      </span>
+                      {p.version ? (
+                        <span className="font-mono text-[#3F3F46]">{p.version}</span>
+                      ) : (
+                        <span className="rounded bg-[#F2F2ED] px-1.5 py-0.5 text-[11px] text-[#6B6B66]">
+                          Version hidden — skipped
+                        </span>
+                      )}
+                    </div>
+                    <div className="col-span-2 text-right font-mono text-[#3F3F46]">
+                      :{p.port}
+                    </div>
+                    <div className="col-span-3 text-right font-medium tabular-nums text-[#27272A]">
+                      {count === 0 ? (
+                        <span className="text-[#71717A]">0</span>
+                      ) : (
+                        <span>
+                          {count} {count === 1 ? 'issue' : 'issues'}
+                        </span>
+                      )}
+                    </div>
+                  </li>
+                )
+              })}
             </ul>
           )}
         </div>
